@@ -214,6 +214,12 @@ export class Groups implements TreeDataProvider<CustomTreeItem>{
         this.save();
     }
 
+    addEmpty(name: string) {
+        this.undoStack.push(cloneDeep(this.groups));
+        this.groups[name] = { all: [], activeTabGroup: undefined } as unknown as TabGroups;
+        this.save();
+    }
+
     remove(name: string, updating = false) {
         if (this.groups[name] === undefined) return false;
         if (!updating) this.undoStack.push(cloneDeep(this.groups));
@@ -237,9 +243,14 @@ export class Groups implements TreeDataProvider<CustomTreeItem>{
         const tabGroups = this.groups[groupName];
         if (!tabGroups) return;
 
+        const activeTabGroupIndex = tabGroups.activeTabGroup
+            ? tabGroups.all.findIndex(tg => tg.viewColumn === tabGroups.activeTabGroup.viewColumn)
+            : 0;
+        if (activeTabGroupIndex < 0) return;
+
         const serialized = serializeTabGroups(tabGroups, { tabs: [fileItem.getData() as Tab] });
         this.undoStack.push(cloneDeep(this.groups));
-        this.groups[groupName] = deserializeTabGroups(serialized, tabGroups.activeTabGroup.viewColumn);
+        this.groups[groupName] = deserializeTabGroups(serialized, activeTabGroupIndex);
         this.save();
     }
 
@@ -249,7 +260,7 @@ export class Groups implements TreeDataProvider<CustomTreeItem>{
             this.groups = groups;
             this.save();
         } else {
-            window.showInformationMessage('Nothing to undo');
+            window.showInformationMessage('没有可撤销的操作');
         }
     }
 
@@ -257,9 +268,14 @@ export class Groups implements TreeDataProvider<CustomTreeItem>{
         const tabGroups = this.groups[name];
         if (!tabGroups) { return; }
 
+        const activeTabGroupIndex = tabGroups.activeTabGroup
+            ? tabGroups.all.findIndex(tg => tg.viewColumn === tabGroups.activeTabGroup.viewColumn)
+            : 0;
+        if (activeTabGroupIndex < 0) return;
+
         const serialized = serializeTabGroups(tabGroups, { viewColumns: [viewColumn] });
         this.undoStack.push(cloneDeep(this.groups));
-        this.groups[name] = deserializeTabGroups(serialized, tabGroups.activeTabGroup.viewColumn);
+        this.groups[name] = deserializeTabGroups(serialized, activeTabGroupIndex);
         this.save();
     }
 
@@ -276,7 +292,7 @@ export class Groups implements TreeDataProvider<CustomTreeItem>{
     }
 
     newGroupName(): string {
-        return `Group ${this.length() + 1}`;
+        return `标签组 ${this.length() + 1}`;
     }
 
     private save() {

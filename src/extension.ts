@@ -1,6 +1,6 @@
 import * as path from 'path';
-import { commands, Disposable, ExtensionContext, extensions, Tab, TabInputText, Uri, window, workspace } from 'vscode';
-import { BuiltInCommands, Commands, Configurations, GitBranchGroups } from './constants';
+import { commands, Disposable, ExtensionContext, extensions, QuickPickItem, Tab, TabInputText, Uri, window, workspace } from 'vscode';
+import { BuiltInCommands, Commands, Configurations, diffTabGroups, GitBranchGroups } from './constants';
 import { CustomTreeItem, Groups, GroupTreeItem, SplitTreeItem, TreeItemType } from './group';
 import { API, GitExtension } from './typings/git';
 
@@ -50,7 +50,7 @@ export function activate(context: ExtensionContext) {
 		commands.registerCommand(Commands.Update, async () => {
 			const name = await window.showQuickPick(groups.listOfNames(), {
 				canPickMany: false,
-				placeHolder: 'Which tab group would you like to update?',
+				placeHolder: '要更新哪个标签组？',
 			});
 			if (name === undefined) { return; }
 			latestGroup = name;
@@ -58,25 +58,120 @@ export function activate(context: ExtensionContext) {
 		}),
 		commands.registerCommand(Commands.UpdateLast, async () => {
 			if (!latestGroup) {
-				window.showWarningMessage('No last group');
+				window.showWarningMessage('没有上次使用的标签组');
 				return;
 			}
 			updateGroup(latestGroup);
 		}),
 		commands.registerCommand(Commands.SaveFromView, async (item: CustomTreeItem) => {
-			// If click save for new group
 			if (item === undefined) return saveGroup();
 
 			if (item.getType() !== TreeItemType.GROUP) return;
 			const groupName = (item as GroupTreeItem).getName();
 
 			if (groupName === undefined) return;
+
+			const storedGroup = groups.get(groupName);
+			const currentTabs = window.tabGroups;
+
+			if (!storedGroup || storedGroup.all.length === 0) {
+				latestGroup = groupName;
+				await updateGroup(groupName);
+				return;
+			}
+
+			const skipConfirm = workspace.getConfiguration().get<boolean>(Configurations.UpdateConfirmSkip, false);
+			if (skipConfirm) {
+				latestGroup = groupName;
+				await updateGroup(groupName);
+				return;
+			}
+
+			const diffs = diffTabGroups(currentTabs, storedGroup);
+
+			if (diffs.length === 0) {
+				window.showInformationMessage('标签组没有变化，无需更新');
+				return;
+			}
+
+			const diffItems: (QuickPickItem)[] = [];
+			for (const diff of diffs) {
+				const addedDesc = diff.added.length > 0 ? `+${diff.added.length} 新增` : '';
+				const removedDesc = diff.removed.length > 0 ? `-${diff.removed.length} 删除` : '';
+				const detailLines = [
+					...diff.added.map(f => `  + ${path.basename(f)}`),
+					...diff.removed.map(f => `  - ${path.basename(f)}`),
+				];
+
+				diffItems.push({
+					label: `─ Split ${diff.viewColumn}`,
+					description: [addedDesc, removedDesc].filter(Boolean).join(' '),
+					detail: detailLines.join('\n'),
+				});
+			}
+
+			const separator: QuickPickItem = {
+				label: '',
+				description: '',
+				detail: '',
+			};
+			const confirmItem: QuickPickItem = {
+				label: '✓ 确认更新',
+				description: '将当前标签保存到此标签组',
+			};
+			const cancelItem: QuickPickItem = {
+				label: '✕ 取消',
+				description: '不进行任何更改',
+			};
+
+			const allItems = [...diffItems, separator, confirmItem, cancelItem];
+
+			const quickPick = window.createQuickPick();
+			quickPick.placeholder = `更新标签组「${groupName}」 — 选择"确认更新"或"取消"`;
+			quickPick.items = allItems;
+			quickPick.matchOnDescription = false;
+			quickPick.matchOnDetail = false;
+
+			const pickedItem = await new Promise<QuickPickItem | undefined>(resolve => {
+				let chosen = false;
+				quickPick.onDidAccept(() => {
+					const selected = quickPick.selectedItems[0];
+					if (!selected) return;
+
+					if (selected.label === confirmItem.label) {
+						chosen = true;
+						resolve(selected);
+						quickPick.hide();
+					} else if (selected.label === cancelItem.label) {
+						quickPick.hide();
+					}
+				});
+
+				quickPick.onDidChangeSelection(selected => {
+					const item = selected[0];
+					if (item && item.label !== confirmItem.label && item.label !== cancelItem.label) {
+						quickPick.placeholder = `更新标签组「${groupName}」 — 请选择底部的"确认更新"或"取消"`;
+					} else {
+						quickPick.placeholder = `更新标签组「${groupName}」 — 选择"确认更新"或"取消"`;
+					}
+				});
+
+				quickPick.onDidHide(() => {
+					quickPick.dispose();
+					if (!chosen) resolve(undefined);
+				});
+
+				quickPick.show();
+			});
+
+			if (!pickedItem) return;
+
 			latestGroup = groupName;
 			await updateGroup(groupName);
 		}),
 		commands.registerCommand(Commands.Restore, async () => {
 			if (groups.length() === 0) {
-				window.showInformationMessage('No saved groups');
+				window.showInformationMessage('没有保存的标签组');
 				return;
 			}
 			const groupName = await window.showQuickPick(groups.listOfNames());
@@ -86,7 +181,7 @@ export function activate(context: ExtensionContext) {
 		}),
 		commands.registerCommand(Commands.ClearAndRestore, async () => {
 			if (groups.length() === 0) {
-				window.showInformationMessage('No saved groups');
+				window.showInformationMessage('没有保存的标签组');
 				return;
 			}
 			const groupName = await window.showQuickPick(groups.listOfNames());
@@ -116,12 +211,12 @@ export function activate(context: ExtensionContext) {
 		commands.registerCommand(Commands.Rename, async (_item: CustomTreeItem) => {
 			const oldName = await window.showQuickPick(groups.listOfNames(), {
 				canPickMany: false,
-				placeHolder: 'Which tab group would you like to rename?',
+				placeHolder: '要重命名哪个标签组？',
 			});
 			if (oldName === undefined) { return; }
 
 			let name = await window.showInputBox({
-				placeHolder: 'Enter name for group or empty for default name'
+				placeHolder: '输入标签组名称，留空则使用默认名称'
 			});
 			if (name === undefined) { return false; }
 			name = name.trim();
@@ -139,7 +234,7 @@ export function activate(context: ExtensionContext) {
 			latestGroup = groupName;
 
 			let name = await window.showInputBox({
-				placeHolder: 'Enter name for group or empty for default name'
+				placeHolder: '输入标签组名称，留空则使用默认名称'
 			});
 			if (name === undefined) { return false; }
 			name = name.trim();
@@ -149,7 +244,7 @@ export function activate(context: ExtensionContext) {
 		}),
 		commands.registerCommand(Commands.Delete, async () => {
 			if (groups.length() === 0) {
-				window.showInformationMessage('No saved groups');
+				window.showInformationMessage('没有保存的标签组');
 				return;
 			}
 			const groupName = await window.showQuickPick(groups.listOfNames());
@@ -163,6 +258,14 @@ export function activate(context: ExtensionContext) {
 			}
 			const groupName = (item as GroupTreeItem).getName();
 			if (groupName === undefined) { return; }
+
+			const confirm = await window.showWarningMessage(
+				`确定要删除标签组「${groupName}」吗？`,
+				{ modal: true },
+				'确定',
+			);
+			if (confirm !== '确定') { return; }
+
 			if (latestGroup === groupName) { latestGroup = ''; }
 			groups.remove(groupName);
 		}),
@@ -170,19 +273,32 @@ export function activate(context: ExtensionContext) {
 			if (item.getType() === TreeItemType.GROUP) {
 				return;
 			}
-			let groupItem = item.getParent();
+
+			const itemType = item.getType();
+			let groupItem: CustomTreeItem | undefined;
 			let isFile = false;
-			if (groupItem?.getType() !== TreeItemType.GROUP) {
-				groupItem = groupItem?.getParent();
+
+			if (itemType === TreeItemType.FILE) {
+				groupItem = item.getParent()?.getParent();
 				isFile = true;
+			} else if (itemType === TreeItemType.SPLIT) {
+				groupItem = item.getParent();
 			}
 
-			const groupName = groupItem?.getText();
+			if (groupItem?.getType() !== TreeItemType.GROUP) {
+				return;
+			}
+
+			const groupName = groupItem.getText();
 			if (groupName === undefined) { return; }
 			latestGroup = groupName;
 
-			if (isFile) { groups.removeFile(item); }
-			else { groups.removeViewColumn(groupName, (item as SplitTreeItem).getViewColumn()); }
+			if (isFile) {
+				groups.removeFile(item);
+			} else {
+				const splitItem = item as SplitTreeItem;
+				groups.removeViewColumn(groupName, splitItem.getViewColumn());
+			}
 		}),
 		commands.registerCommand(Commands.OpenFileFromView, async (item: CustomTreeItem) => {
 			if (item.getType() !== TreeItemType.FILE) {
@@ -200,6 +316,8 @@ export function activate(context: ExtensionContext) {
 		commands.registerCommand(Commands.TrackFromView, () => groups.track(latestGroup)),
 		commands.registerCommand(Commands.StopTracking, () => stopTrackingGroup()),
 		commands.registerCommand(Commands.StopTrackingFromView, () => stopTrackingGroup()),
+		commands.registerCommand(Commands.NewGroup, () => createNewGroup()),
+		commands.registerCommand(Commands.NewGroupFromView, () => createNewGroup()),
 	];
 	context.subscriptions.concat(disposables);
 }
@@ -260,9 +378,27 @@ function renameGroup(oldName: string, newName: string) {
 	groups.rename(oldName, newName);
 }
 
+async function createNewGroup(): Promise<boolean> {
+	let name = await window.showInputBox({
+		placeHolder: '输入标签组名称，留空则使用默认名称'
+	});
+	if (name === undefined) { return false; }
+	name = name.trim();
+	if (name === '') { name = groups.newGroupName(); }
+
+	if (groups.listOfNames().includes(name)) {
+		window.showWarningMessage('标签组名称已存在');
+		return false;
+	}
+
+	latestGroup = name;
+	groups.addEmpty(name);
+	return true;
+}
+
 async function saveGroup(): Promise<boolean> {
 	let name = await window.showInputBox({
-		placeHolder: 'Enter name for group or empty for default name'
+		placeHolder: '输入标签组名称，留空则使用默认名称'
 	});
 	if (name === undefined) { return false; }
 	name = name.trim();
@@ -270,13 +406,13 @@ async function saveGroup(): Promise<boolean> {
 
 	if (groups.listOfNames().includes(name)) {
 		const overwrite = await window.showInputBox({
-			placeHolder: 'Tab group already exists. Do you want to overwrite?',
+			placeHolder: '标签组已存在，是否覆盖？',
 			validateInput: value => {
 				value = value.toLowerCase();
 				if (value.startsWith('y') || value.startsWith('n')) {
 					return;
 				}
-				return 'Please enter y or n';
+				return '请输入 y 或 n';
 			},
 		});
 		if (overwrite === undefined || overwrite.startsWith('n')) { return false; }

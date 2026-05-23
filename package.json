@@ -53,14 +53,14 @@
 		"viewsWelcome": [
 			{
 				"view": "tab-groups-groups",
-				"contents": "No saved tab groups.\n[Save current tabs](command:extension.saveGroup)"
+				"contents": "暂无保存的标签组。\n[保存当前标签](command:extension.saveGroup)"
 			}
 		],
 		"viewsContainers": {
 			"activitybar": [
 				{
 					"id": "tab-groups",
-					"title": "Tab Groups",
+					"title": "标签组",
 					"icon": "icons/icon.svg"
 				}
 			]
@@ -69,12 +69,17 @@
 			"tab-groups": [
 				{
 					"id": "tab-groups-groups",
-					"name": "Tab Groups"
+					"name": "标签组"
 				}
 			]
 		},
 		"menus": {
 			"view/title": [
+				{
+					"when": "view == tab-groups-groups",
+					"command": "extension.newGroupFromView",
+					"group": "navigation"
+				},
 				{
 					"when": "view == tab-groups-groups",
 					"command": "extension.saveGroupFromView",
@@ -106,6 +111,11 @@
 					"when": "view == tab-groups-groups && viewItem == group",
 					"command": "extension.saveGroupFromView",
 					"group": "inline"
+				},
+				{
+					"when": "view == tab-groups-groups && viewItem == group",
+					"command": "extension.deleteGroupFromView",
+					"group": "inline@2"
 				},
 				{
 					"when": "view == tab-groups-groups && viewItem == group",
@@ -171,31 +181,31 @@
 		"commands": [
 			{
 				"command": "extension.saveGroup",
-				"title": "Save tab group"
+				"title": "保存标签组"
 			},
 			{
 				"command": "extension.clearAndSaveGroup",
-				"title": "Save tab group and close all tabs"
+				"title": "保存标签组并关闭所有标签"
 			},
 			{
 				"command": "extension.updateGroup",
-				"title": "Update tab group"
+				"title": "更新标签组"
 			},
 			{
 				"command": "extension.updateLastGroup",
-				"title": "Update last used tab group"
+				"title": "更新上次使用的标签组"
 			},
 			{
 				"command": "extension.restoreGroup",
-				"title": "Restore tab group"
+				"title": "恢复标签组"
 			},
 			{
 				"command": "extension.undo",
-				"title": "Undo tab groups operation"
+				"title": "撤销标签组操作"
 			},
 			{
 				"command": "extension.closeAllEditors",
-				"title": "Close all editors",
+				"title": "关闭所有编辑器",
 				"icon": {
 					"dark": "icons/minimize_dark.svg",
 					"light": "icons/minimize_light.svg"
@@ -203,23 +213,23 @@
 			},
 			{
 				"command": "extension.trackGroup",
-				"title": "Track current group"
+				"title": "跟踪当前标签组"
 			},
 			{
 				"command": "extension.stopTrackingGroup",
-				"title": "Stop tracking current group"
+				"title": "停止跟踪当前标签组"
 			},
 			{
 				"command": "extension.stopTrackingGroupFromView",
-				"title": "Stop tracking current group"
+				"title": "停止跟踪当前标签组"
 			},
 			{
 				"command": "extension.trackGroupFromView",
-				"title": "Track current group"
+				"title": "跟踪当前标签组"
 			},
 			{
 				"command": "extension.undoFromView",
-				"title": "Undo",
+				"title": "撤销",
 				"icon": {
 					"dark": "icons/undo_dark.svg",
 					"light": "icons/undo_light.svg"
@@ -227,7 +237,7 @@
 			},
 			{
 				"command": "extension.restoreGroupFromView",
-				"title": "Restore tab group",
+				"title": "恢复标签组",
 				"icon": {
 					"dark": "icons/restore_dark.svg",
 					"light": "icons/restore_light.svg"
@@ -235,7 +245,7 @@
 			},
 			{
 				"command": "extension.saveGroupFromView",
-				"title": "Save tab group",
+				"title": "保存标签组",
 				"icon": {
 					"dark": "icons/save_dark.svg",
 					"light": "icons/save_light.svg"
@@ -243,15 +253,19 @@
 			},
 			{
 				"command": "extension.renameGroupFromView",
-				"title": "Rename"
+				"title": "重命名"
 			},
 			{
 				"command": "extension.deleteGroupFromView",
-				"title": "Delete"
+				"title": "删除",
+				"icon": {
+					"dark": "icons/delete_dark.svg",
+					"light": "icons/delete_light.svg"
+				}
 			},
 			{
 				"command": "extension.deleteEditorGroupFromView",
-				"title": "Delete",
+				"title": "删除",
 				"icon": {
 					"dark": "icons/delete_dark.svg",
 					"light": "icons/delete_light.svg"
@@ -259,58 +273,76 @@
 			},
 			{
 				"command": "extension.renameGroup",
-				"title": "Rename tab group"
+				"title": "重命名标签组"
 			},
 			{
 				"command": "extension.deleteGroup",
-				"title": "Delete tab group"
+				"title": "删除标签组"
 			},
 			{
 				"command": "extension.clearAndRestoreGroup",
-				"title": "Restore tab group and close all others"
+				"title": "恢复标签组并关闭其他标签"
 			},
 			{
 				"command": "extension.openFileFromView",
-				"title": "Open file"
+				"title": "打开文件"
+			},
+			{
+				"command": "extension.newGroup",
+				"title": "新建标签组"
+			},
+			{
+				"command": "extension.newGroupFromView",
+				"title": "新建标签组",
+				"icon": {
+					"dark": "icons/new_dark.svg",
+					"light": "icons/new_light.svg"
+				}
 			}
 		],
 		"configuration": [
 			{
-				"title": "Tab Groups",
+				"title": "标签组",
 				"properties": {
 					"tab-groups.saveGlobally": {
 						"type": "boolean",
 						"scope": "window",
-						"description": "Save tab groups globally or locally in a workspace",
+						"description": "全局保存标签组还是在工作区本地保存",
 						"default": true
 					},
 					"tab-groups.relativePaths": {
 						"type": "boolean",
 						"scope": "window",
-						"description": "Try to open the file relative to the workspace folders. With multiple workspace folders, order matters",
+						"description": "尝试相对于工作区文件夹打开文件。多个工作区文件夹时，顺序很重要",
 						"default": false
 					},
 					"tab-groups.gitBranchGroups": {
 						"type": "string",
 						"scope": "window",
-						"description": "When changing git branches, save and restore groups automatically",
-						"default": "Save and Restore",
+						"description": "切换 Git 分支时自动保存和恢复标签组",
+						"default": "保存并恢复",
 						"enum": [
-							"Save and Restore",
-							"Save only",
-							"Nothing"
+							"保存并恢复",
+							"仅保存",
+							"不操作"
 						]
+					},
+					"tab-groups.updateConfirmSkip": {
+						"type": "boolean",
+						"scope": "window",
+						"description": "跳过更新标签组时的确认弹窗，直接覆盖保存",
+						"default": false
 					},
 					"tab-groups.sidebarRestoreStyle": {
 						"type": "string",
-						"description": "What to do with the editors already open when restoring from the sidebar",
+						"description": "从侧边栏恢复标签组时，如何处理已打开的编辑器",
 						"enum": [
-							"Update current; Close others",
-							"Update current; Keep others",
-							"Close others",
-							"Keep others"
+							"更新当前；关闭其他",
+							"更新当前；保留其他",
+							"关闭其他",
+							"保留其他"
 						],
-						"default": "Keep others"
+						"default": "保留其他"
 					}
 				}
 			}

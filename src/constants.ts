@@ -34,6 +34,8 @@ export const Commands = {
     TrackFromView: 'extension.trackGroupFromView',
     StopTracking: 'extension.stopTrackingGroup',
     StopTrackingFromView: 'extension.stopTrackingGroupFromView',
+    NewGroup: 'extension.newGroup',
+    NewGroupFromView: 'extension.newGroupFromView',
 };
 
 export const Configurations = {
@@ -42,12 +44,13 @@ export const Configurations = {
     SidebarRestoreStyle: 'tab-groups.sidebarRestoreStyle',
     RelativePaths: 'tab-groups.relativePaths',
     SaveGlobally: 'tab-groups.saveGlobally',
+    UpdateConfirmSkip: 'tab-groups.updateConfirmSkip',
 };
 
 export enum GitBranchGroups {
-    SaveAndRestore = 'Save and Restore',
-    SaveOnly = 'Save only',
-    Nothing = 'Nothing',
+    SaveAndRestore = '保存并恢复',
+    SaveOnly = '仅保存',
+    Nothing = '不操作',
 }
 
 export function serializeTabGroups(tabGroups: TabGroups, ignores?: { tabs?: Tab[], viewColumns?: number[] }): string {
@@ -113,6 +116,60 @@ export function deserializeTabGroups(serializedTabGroups: string, activeTabGroup
         deserializedTabGroups.all.push(deserializedTabGroup);
     }
     return deserializedTabGroups as TabGroups;
+}
+
+export function getTabKey(tab: Tab): string {
+    const input = tab.input as any;
+    const uri = input?.uri;
+    const viewType = input?.viewType;
+
+    if (uri) return uri.path + (viewType ? `|${viewType}` : '');
+    if (viewType) return `webview:${viewType}`;
+    return `terminal:${tab.label}`;
+}
+
+export interface TabDiff {
+    viewColumn: number;
+    added: string[];
+    removed: string[];
+}
+
+export function diffTabGroups(current: TabGroups, stored: TabGroups): TabDiff[] {
+    const storedMap = new Map<number, Set<string>>();
+    for (const tg of stored.all) {
+        const keys = new Set(tg.tabs.map(t => getTabKey(t)));
+        storedMap.set(tg.viewColumn, keys);
+    }
+
+    const currentMap = new Map<number, Set<string>>();
+    for (const tg of current.all) {
+        const keys = new Set(tg.tabs.map(t => getTabKey(t)));
+        currentMap.set(tg.viewColumn, keys);
+    }
+
+    const allColumns = new Set([...storedMap.keys(), ...currentMap.keys()]);
+    const diffs: TabDiff[] = [];
+
+    for (const vc of allColumns) {
+        const storedKeys = storedMap.get(vc) ?? new Set();
+        const currentKeys = currentMap.get(vc) ?? new Set();
+
+        const added: string[] = [];
+        const removed: string[] = [];
+
+        for (const key of currentKeys) {
+            if (!storedKeys.has(key)) added.push(key);
+        }
+        for (const key of storedKeys) {
+            if (!currentKeys.has(key)) removed.push(key);
+        }
+
+        if (added.length > 0 || removed.length > 0) {
+            diffs.push({ viewColumn: vc, added, removed });
+        }
+    }
+
+    return diffs;
 }
 
 export function tabToFilename(tab: Tab): string {
