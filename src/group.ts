@@ -1,9 +1,11 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import { cloneDeep, set, unset } from 'lodash';
 import {
-    EventEmitter, ExtensionContext, Memento, ProviderResult, Tab, TabGroup, TabGroups, TreeDataProvider,
+    EventEmitter, ExtensionContext, ProviderResult, Tab, TabGroup, TabGroups, TreeDataProvider,
     TreeItem, TreeItemCollapsibleState, ViewColumn, window, workspace
 } from 'vscode';
-import { Commands, Configurations, deserializeTabGroups, serializeTabGroups, tabToFilename } from './constants';
+import { Commands, deserializeTabGroups, serializeTabGroups, tabToFilename } from './constants';
 import _ = require('lodash');
 
 type TreeItemData = TabGroups | TabGroup | Tab;
@@ -100,39 +102,75 @@ export class Groups implements TreeDataProvider<CustomTreeItem>{
     groups: { [key: string]: TabGroups };
     undoStack: { [key: string]: TabGroups }[];
     private _tracking = '';
-    private globalState: Memento;
-    private workspaceState: Memento;
+    private context: ExtensionContext;
 
     constructor(context: ExtensionContext) {
-        this.globalState = context.globalState;
-        this.workspaceState = context.workspaceState;
-        const global = workspace.getConfiguration().get(Configurations.SaveGlobally, false);
-        let base64 = '';
-        if (global) {
-            base64 = this.globalState.get('tab-groups') ?? base64;
-        } else {
-            base64 = this.workspaceState.get('tab-groups') ?? base64;
-        }
-
-        const decoded = Buffer.from(base64, 'base64').toString('utf-8');
+        this.context = context;
         this.groups = {};
         this.undoStack = [];
-        if (decoded === '') {
-            console.log('No saved groups');
-            return;
-        }
 
-        try { // Try to use the decoded base64
-            const parsed = JSON.parse(decoded);
+        const storagePath = this.getStoragePath();
+        const loaded = this.loadFromFile(storagePath);
+        if (!loaded) {
+            this.migrateFromOldStorage(storagePath);
+        }
+    }
+
+    private getStoragePath(): string {
+        const workspaceFolder = workspace.workspaceFolders?.[0];
+        if (workspaceFolder) {
+            return path.join(workspaceFolder.uri.fsPath, '.vscode', 'tab-groups', 'config.json');
+        }
+        return path.join(this.context.globalStoragePath, 'tab-groups', 'config.json');
+    }
+
+    private loadFromFile(storagePath: string): boolean {
+        try {
+            if (!fs.existsSync(storagePath)) {
+                return false;
+            }
+            const raw = fs.readFileSync(storagePath, 'utf-8');
+            const parsed = JSON.parse(raw);
             if (parsed instanceof Array && parsed.length > 0) {
                 for (const { name, tabGroups, activeTabGroup } of parsed) {
                     this.groups[name] = deserializeTabGroups(tabGroups, activeTabGroup);
                 }
             }
+            return true;
         } catch (err) {
-            console.error(err);
-            console.log('Was not able to parse decoded Base64 as Json');
-        } // Base64 decoded was not valid
+            console.error('Failed to load tab groups from file:', err);
+            return false;
+        }
+    }
+
+    private migrateFromOldStorage(storagePath: string) {
+        const globalBase64: string | undefined = this.context.globalState.get('tab-groups');
+        const wsBase64: string | undefined = this.context.workspaceState.get('tab-groups');
+
+        let decoded = '';
+        if (globalBase64) {
+            decoded = Buffer.from(globalBase64, 'base64').toString('utf-8');
+        } else if (wsBase64) {
+            decoded = Buffer.from(wsBase64, 'base64').toString('utf-8');
+        }
+
+        if (!decoded) {
+            console.log('No saved groups in old storage');
+            return;
+        }
+
+        try {
+            const parsed = JSON.parse(decoded);
+            if (parsed instanceof Array && parsed.length > 0) {
+                for (const { name, tabGroups, activeTabGroup } of parsed) {
+                    this.groups[name] = deserializeTabGroups(tabGroups, activeTabGroup);
+                }
+                this.save();
+                console.log('Migrated tab groups from old storage to file');
+            }
+        } catch (err) {
+            console.error('Migration failed:', err);
+        }
     }
 
     private _onDidChangeTreeData = new EventEmitter<CustomTreeItem | undefined>();
@@ -296,13 +334,21 @@ export class Groups implements TreeDataProvider<CustomTreeItem>{
     }
 
     private save() {
-        const global = workspace.getConfiguration().get(Configurations.SaveGlobally, false);
-        const encoded = Buffer.from(this.serialize()).toString('base64');
-        if (global) {
-            this.globalState.update('tab-groups', encoded);
-        } else {
-            this.workspaceState.update('tab-groups', encoded);
+        const storagePath = this.getStoragePath();
+        const dir = path.dirname(storagePath);
+        const tmpPath = storagePath + '.tmp';
+
+        try {
+            if (!fs.existsSync(dir)) {
+                fs.mkdirSync(dir, { recursive: true });
+            }
+            const data = this.serialize();
+            fs.writeFileSync(tmpPath, data, 'utf-8');
+            fs.renameSync(tmpPath, storagePath);
+        } catch (err) {
+            console.error('Failed to save tab groups:', err);
         }
+
         this._onDidChangeTreeData.fire(undefined);
     }
 
