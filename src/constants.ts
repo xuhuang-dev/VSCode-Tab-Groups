@@ -36,6 +36,7 @@ export const Commands = {
     StopTrackingFromView: 'extension.stopTrackingGroupFromView',
     NewGroup: 'extension.newGroup',
     NewGroupFromView: 'extension.newGroupFromView',
+    TopSaveFromView: 'extension.topSaveFromView',
 };
 
 export const Configurations = {

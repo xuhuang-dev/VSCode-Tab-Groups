@@ -1,4 +1,4 @@
-# TODO 功能分析报告
+# 功能分析报告
 
 > 分析日期：2026-05-23
 
@@ -17,7 +17,7 @@
 
 ## 逐条分析
 
-### TODO 1：标签组设置本地化
+### DONE 1：标签组设置本地化
 
 > 保存在当前文件根目录`.vscode/tab-groups/config.json`下。
 
@@ -48,7 +48,7 @@
 
 ---
 
-### TODO 2：顶部-保存标签组按钮
+### DONE 2：顶部-保存标签组按钮
 
 > 点击`顶部-保存标签组`按钮，即可将当前打开的标签页保存到新组中（用户需要输入标签组名称）。
 
@@ -208,6 +208,68 @@
 
 ---
 
+### DONE 7：顶部-保存标签组按钮逻辑优化
+
+> 优化为：0 组时新建、1 组时直接更新、2+ 组时先选组再更新。
+
+**可行性：✅ 完全可行，改动集中在 `SaveFromView` 命令的 `item === undefined` 分支，且能修正现有混淆行为**
+
+**当前行为（实际测试）：**
+
+```typescript
+// SaveFromView L67 — 顶部按钮
+if (item === undefined) return saveGroup();
+```
+
+| 场景 | 预期 | 实际结果 |
+|------|------|---------|
+| 0 个标签组，点顶部 💾 | 弹出名称输入框 | ✅ 弹出输入框 → 创建 test1 并保存 |
+| 已有 test1，删一个文件后点顶部 💾 | 直接弹出"test1更新"的 diff QuickPick | ✅ 直接弹出"test1更新"的 diff QuickPick |
+| 新建 test2 后点顶部 💾 | QuickPick 列出所有标签组 | ❌ 直接弹出"test1更新"的 diff QuickPick |
+
+**根因排查：**
+
+代码表面上 `item === undefined → saveGroup()` 应该总是走输入框路径。实际表现异常的两种可能：
+
+1. **`saveGroup()` 被提前 return 掉**：`saveGroup()` 内 `showInputBox` 返回 `undefined` 时 return false，但用户并未取消输入。可能是 VS Code extension host 中 InputBox 与 QuickPick 的异步调度存在边缘情况——`saveGroup()` 已经开始但尚未弹出 InputBox 时，上一个 QuickPick（如果有的话）的残留状态干扰了 UI 线程。
+
+2. **更可能的原因——测试场景的上下文效应**：测试 2 中"删除一个文件"的操作可能是在侧边栏通过右键 DeleteEditorGroupFromView 完成的，该操作结束后 `latestGroup = groupName`。之后点击顶部 💾 时，虽然应走 `saveGroup()`，但如果 `saveGroup()` 的 InputBox 因某种原因未能弹出（直接被 skip），则 `saveGroup()` 返回 false，外部没有任何提示。
+
+**结论**：无论根因是哪个，**当前"顶部 💾 = 永远走 saveGroup()"的单一策略本身就是问题**——用户已有一个标签组"test1"，点击顶部 💾 的合理期望应是"更新 test1"，而不是被迫新建另一个组。TODO 7 的优化正好解决这个语义问题。
+
+**技术实现：**
+
+将顶部按钮和内联按钮拆分为两个独立命令，从根本上消除参数混淆：
+
+```
+topSaveFromView()       ← 顶部按钮专用，无参数
+├─ 0 组 → saveGroup()（新建）
+└─ 1+ 组 → QuickPick 选组 → confirmAndUpdateGroup(selected)
+
+saveGroupFromView(item) ← 内联按钮专用，item 为 GROUP
+└─ item 是 GROUP → confirmAndUpdateGroup(groupName)
+```
+
+具体改动：
+1. 抽取 `confirmAndUpdateGroup()` 独立函数，供两命令复用
+2. 新增 `extension.topSaveFromView` 命令，注册在 view/title
+3. `extension.saveGroupFromView` 恢复为纯内联按钮逻辑（仅处理 GROUP 类型 item）
+4. package.json 中 `view/title` 的 save 按钮改用 `extension.topSaveFromView`
+
+**潜在问题：**
+1. **与现有 `updateGroup` 命令功能重叠：**
+   `Commands.Update`（命令面板"更新标签组"）已有类似功能，区别在于顶部按钮多了 diff 确认环节。
+   
+2. **顶部按钮参数行为已验证：**
+   `extension.topSaveFromView` 注册时不声明 `item` 参数，VS Code 不会向其传递 treeItem，彻底避开参数混淆问题。
+
+**优化建议：**
+- QuickPick 启用 `matchOnDescription` 以支持搜索过滤
+- `groups.length() === 1` 时直接进入 diff 确认，省去不必要的选择步骤
+- 实施前先完成 `confirmAndUpdateGroup` 函数抽取，确保内联按钮不受影响
+
+---
+
 ## 整体分析
 
 ### 架构层面的问题
@@ -217,12 +279,12 @@
    - "将标签加入标签组"需要决定加入哪个 Split——当前模型中没有"待分配"的概念
    - 建议：扩展数据模型，每个标签组增加一个 `unassigned: Tab[]` 字段存放未分配 Split 的标签
 
-2. **Split（viewColumn）命名不友好**
+2. **Split（viewColumn）命名不友好**✅
    - 树视图中显示 "Split 1"、"Split 2"，基于 viewColumn 编号
    - 用户无法直观理解每个 Split 中有什么内容
    - 建议：在 Split 名称后附加该 Split 中文件数量，如 "Split 1 (3个文件)"
 
-3. **空标签组在 UI 中的表现**
+3. **空标签组在 UI 中的表现**✅
    - `addEmpty` 创建的标签组 `all: []`，在 `getChildren` 中不会产生任何 SPLIT 子节点
    - 展开空标签组时显示空白——应显示"标签组为空，通过右键菜单添加标签"的欢迎提示
 
@@ -230,16 +292,22 @@
    - `undoStack` 是数组但没有栈深度限制，也没有 redo 功能
    - 多次操作后只能回退一步，且撤销后无法重做
 
+5. **`SaveFromView` 函数职责过重** ✅ 已修复
+   - 当前 `SaveFromView` 命令同时处理顶部按钮（建新组）和内联按钮（更新组）两种完全不同的逻辑
+   - diff+确认流程与内联按钮耦合，提取为独立函数后可在顶部按钮、内联按钮、TODO 7 场景复用
+   - → 已抽取 `confirmAndUpdateGroup()` 独立函数
+
 ### 优先级建议
 
 | 优先级 | TODO | 理由 |
 |--------|------|------|
-| 🔴 P0 | TODO 3（更新确认 + Diff） | 当前无确认直接覆盖，误操作风险高 |
-| 🔴 P0 | TODO 4（内联删除按钮） | 改动极小，体验提升大，防止误删 |
-| 🟡 P1 | TODO 1（存储本地化） | 提升数据可移植性，但需仔细设计迁移 |
+| 🔴 P0 | DONE 3（更新确认 + Diff） | 当前无确认直接覆盖，误操作风险高 |
+| 🔴 P0 | DONE 4（内联删除按钮） | 改动极小，体验提升大，防止误删 |
+| 🟡 P1 | DONE 1（存储本地化） | 提升数据可移植性，但需仔细设计迁移 |
+| 🟡 P1 | DONE 7（顶部保存按钮逻辑优化） | 改动中等，核心交互流优化，提升日常使用效率 |
 | 🟢 P2 | TODO 6 替代方案（右键加入标签组） | 原需求不可行，需重新设计入口 |
 | 🟢 P2 | TODO 5 替代方案（添加当前标签） | 原需求不可行，以右键菜单替代 DnD |
-| ⚪ 已实现 | TODO 2 | 当前已通过顶部 💾 按钮实现 |
+| ⚪ 已实现 | DONE 2 | 当前已通过顶部 💾 按钮实现 |
 
 ### 风险汇总
 
@@ -249,3 +317,4 @@
 | 文件路径变更 | 恢复时找不到文件 | 展示提示并跳过，不阻塞 |
 | 配置项中文值 | 旧版本升级后的默认值匹配 | 保持与 package.json enum 一致 |
 | VS Code API 限制 | TODO 5/6 原始需求不可实现 | 明确告知并采用替代方案 |
+| `SaveFromView` 分支增多 | 命令可读性和维护性 | ✅ 已抽取 `confirmAndUpdateGroup` 独立函数 |

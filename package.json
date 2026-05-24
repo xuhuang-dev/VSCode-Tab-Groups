@@ -77,12 +77,7 @@
 			"view/title": [
 				{
 					"when": "view == tab-groups-groups",
-					"command": "extension.newGroupFromView",
-					"group": "navigation"
-				},
-				{
-					"when": "view == tab-groups-groups",
-					"command": "extension.saveGroupFromView",
+					"command": "extension.topSaveFromView",
 					"group": "navigation"
 				},
 				{
@@ -110,7 +105,7 @@
 				{
 					"when": "view == tab-groups-groups && viewItem == group",
 					"command": "extension.saveGroupFromView",
-					"group": "inline"
+					"group": "inline" 
 				},
 				{
 					"when": "view == tab-groups-groups && viewItem == group",
@@ -158,6 +153,10 @@
 				},
 				{
 					"command": "extension.saveGroupFromView",
+					"when": "false"
+				},
+				{
+					"command": "extension.topSaveFromView",
 					"when": "false"
 				},
 				{
@@ -246,6 +245,14 @@
 			{
 				"command": "extension.saveGroupFromView",
 				"title": "保存标签组",
+				"icon": {
+					"dark": "icons/save_dark.svg",
+					"light": "icons/save_light.svg"
+				}
+			},
+			{
+				"command": "extension.topSaveFromView",
+				"title": "保存当前标签到标签组",
 				"icon": {
 					"dark": "icons/save_dark.svg",
 					"light": "icons/save_light.svg"
