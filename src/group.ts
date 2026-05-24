@@ -11,7 +11,7 @@ import _ = require('lodash');
 type TreeItemData = TabGroups | TabGroup | Tab;
 
 export enum TreeItemType {
-    GROUP = 'group', SPLIT = 'split', FILE = 'file'
+    GROUP = 'group', SPLIT = 'split', FILE = 'file', PLACEHOLDER = 'placeholder'
 }
 
 export class CustomTreeItem {
@@ -82,7 +82,8 @@ export class SplitTreeItem extends CustomTreeItem {
     }
 
     getText() {
-        return `Split ${this.getViewColumn()}`;
+        const tabGroup = this.data as TabGroup;
+        return `Split ${this.getViewColumn()} (${tabGroup.tabs.length}个文件)`;
     }
 
     getGroupName(): string {
@@ -212,6 +213,9 @@ export class Groups implements TreeDataProvider<CustomTreeItem>{
         if (element.getType() === TreeItemType.GROUP) {
             const name = (element as GroupTreeItem).getName();
             const group = this.groups[name];
+            if (group.all.length === 0) {
+                return [new CustomTreeItem(TreeItemType.PLACEHOLDER, {} as any, { name: '暂无标签页，可通过右键菜单添加' })];
+            }
             return group.all.reduce((prev, curr) => {
                 if (prev.find(item =>
                     item.getType() === TreeItemType.SPLIT &&

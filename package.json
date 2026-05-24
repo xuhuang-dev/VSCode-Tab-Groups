@@ -75,6 +75,11 @@
 		},
 		"menus": {
 			"view/title": [
+                {
+                    "when": "view == tab-groups-groups",
+                    "command": "extension.newGroupFromView",
+                    "group": "navigation"
+                },
 				{
 					"when": "view == tab-groups-groups",
 					"command": "extension.topSaveFromView",
