@@ -130,9 +130,19 @@
 					"command": "extension.deleteGroupFromView"
 				},
 				{
+					"when": "view == tab-groups-groups && viewItem == group",
+					"command": "extension.addToGroupFromView"
+				},
+				{
 					"when": "view == tab-groups-groups && viewItem =~ /^split$|^file$/",
 					"command": "extension.deleteEditorGroupFromView",
 					"group": "inline"
+				}
+			],
+			"editor/context": [
+				{
+					"command": "extension.addToGroup",
+					"group": "3_tabGroups"
 				}
 			],
 			"commandPalette": [
@@ -178,6 +188,14 @@
 				},
 				{
 					"command": "extension.openFileFromView",
+					"when": "false"
+				},
+				{
+					"command": "extension.addToGroup",
+					"when": "false"
+				},
+				{
+					"command": "extension.addToGroupFromView",
 					"when": "false"
 				}
 			]
@@ -310,6 +328,14 @@
 					"dark": "icons/new_dark.svg",
 					"light": "icons/new_light.svg"
 				}
+			},
+			{
+				"command": "extension.addToGroup",
+				"title": "加入标签组"
+			},
+			{
+				"command": "extension.addToGroupFromView",
+				"title": "将当前标签加入此组"
 			}
 		],
 		"configuration": [

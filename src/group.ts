@@ -3,7 +3,7 @@ import * as path from 'path';
 import { cloneDeep, set, unset } from 'lodash';
 import {
     EventEmitter, ExtensionContext, ProviderResult, Tab, TabGroup, TabGroups, TreeDataProvider,
-    TreeItem, TreeItemCollapsibleState, ViewColumn, window, workspace
+    TreeItem, TreeItemCollapsibleState, Uri, ViewColumn, window, workspace
 } from 'vscode';
 import { Commands, deserializeTabGroups, serializeTabGroups, tabToFilename } from './constants';
 import _ = require('lodash');
@@ -323,6 +323,39 @@ export class Groups implements TreeDataProvider<CustomTreeItem>{
 
     get(name: string) {
         return this.groups[name];
+    }
+
+    addTabToGroup(groupName: string, uri: Uri, label: string, viewColumn: ViewColumn): boolean {
+        const group = this.groups[groupName];
+        if (!group) return false;
+
+        this.undoStack.push(cloneDeep(this.groups));
+
+        const tab = {
+            isActive: false,
+            isDirty: false,
+            isPinned: false,
+            isPreview: false,
+            label,
+            input: { uri: { path: uri.fsPath, scheme: uri.scheme } },
+            group: { viewColumn },
+        } as Tab;
+
+        const tabGroup = (group.all as any[]).find((tg: any) => tg.viewColumn === viewColumn);
+
+        if (tabGroup) {
+            tabGroup.tabs.push(tab);
+        } else {
+            (group.all as any[]).push({
+                tabs: [tab],
+                viewColumn,
+                isActive: group.all.length === 0,
+                activeTab: tab,
+            });
+        }
+
+        this.save();
+        return true;
     }
 
     listOfNames(): string[] {

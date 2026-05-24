@@ -37,6 +37,8 @@ export const Commands = {
     NewGroup: 'extension.newGroup',
     NewGroupFromView: 'extension.newGroupFromView',
     TopSaveFromView: 'extension.topSaveFromView',
+    AddToGroup: 'extension.addToGroup',
+    AddToGroupFromView: 'extension.addToGroupFromView',
 };
 
 export const Configurations = {
