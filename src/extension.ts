@@ -1,5 +1,5 @@
 import * as path from 'path';
-import { commands, Disposable, ExtensionContext, extensions, QuickPickItem, Tab, TabInputText, Uri, window, workspace } from 'vscode';
+import { commands, Disposable, ExtensionContext, extensions, QuickPickItem, Tab, TabInputText, Uri, ViewColumn, window, workspace } from 'vscode';
 import { BuiltInCommands, Commands, Configurations, diffTabGroups, GitBranchGroups } from './constants';
 import { CustomTreeItem, Groups, GroupTreeItem, SplitTreeItem, TreeItemType } from './group';
 import { API, GitExtension } from './typings/git';
@@ -229,6 +229,13 @@ export function activate(context: ExtensionContext) {
 			if (!selected) return;
 			return confirmAndUpdateGroup(selected);
 		}),
+		commands.registerCommand(Commands.AddToGroup, async () => addCurrentTabToGroup()),
+		commands.registerCommand(Commands.AddToGroupFromView, async (item: CustomTreeItem) => {
+			if (item?.getType() !== TreeItemType.GROUP) return;
+			const groupName = (item as GroupTreeItem).getName();
+			if (!groupName) return;
+			await addCurrentTabToGroupByName(groupName);
+		}),
 	];
 	context.subscriptions.concat(disposables);
 }
@@ -402,6 +409,87 @@ async function confirmAndUpdateGroup(groupName: string): Promise<boolean> {
 	latestGroup = groupName;
 	await updateGroup(groupName);
 	return true;
+}
+
+async function addCurrentTabToGroup() {
+	const editor = window.activeTextEditor;
+	if (!editor) {
+		window.showWarningMessage('没有打开的编辑器标签');
+		return;
+	}
+
+	const uri = editor.document.uri;
+	const label = path.basename(uri.fsPath);
+	const viewColumn = editor.viewColumn ?? ViewColumn.One;
+
+	if (groups.length() === 0) {
+		let name = await window.showInputBox({
+			placeHolder: '输入标签组名称，留空则使用默认名称',
+		});
+		if (name === undefined) return;
+		name = name.trim();
+		if (name === '') name = groups.newGroupName();
+
+		if (groups.listOfNames().includes(name)) {
+			window.showWarningMessage('标签组名称已存在');
+			return;
+		}
+
+		groups.addEmpty(name);
+		groups.addTabToGroup(name, uri, label, viewColumn);
+		return;
+	}
+
+	if (groups.length() === 1) {
+		const name = groups.listOfNames()[0];
+		groups.addTabToGroup(name, uri, label, viewColumn);
+		return;
+	}
+
+	const items: (QuickPickItem & { groupName?: string })[] = [
+		{ label: '$(plus) 新建标签组...', description: '创建新的标签组并加入当前标签' },
+		...groups.listOfNames().map(n => ({ label: n, groupName: n })),
+	];
+
+	const selected = await window.showQuickPick(items, {
+		placeHolder: '选择要加入的标签组',
+		matchOnDescription: false,
+	});
+
+	if (!selected) return;
+
+	if (selected.label === items[0].label) {
+		let name = await window.showInputBox({
+			placeHolder: '输入标签组名称，留空则使用默认名称',
+		});
+		if (name === undefined) return;
+		name = name.trim();
+		if (name === '') name = groups.newGroupName();
+
+		if (groups.listOfNames().includes(name)) {
+			window.showWarningMessage('标签组名称已存在');
+			return;
+		}
+
+		groups.addEmpty(name);
+		groups.addTabToGroup(name, uri, label, viewColumn);
+	} else if (selected.groupName) {
+		groups.addTabToGroup(selected.groupName, uri, label, viewColumn);
+	}
+}
+
+async function addCurrentTabToGroupByName(groupName: string) {
+	const editor = window.activeTextEditor;
+	if (!editor) {
+		window.showWarningMessage('没有打开的编辑器标签');
+		return;
+	}
+
+	const uri = editor.document.uri;
+	const label = path.basename(uri.fsPath);
+	const viewColumn = editor.viewColumn ?? ViewColumn.One;
+
+	groups.addTabToGroup(groupName, uri, label, viewColumn);
 }
 
 async function saveGroup(): Promise<boolean> {
